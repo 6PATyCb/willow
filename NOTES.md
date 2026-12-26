@@ -22,6 +22,16 @@
   (причина всех прошлых heap-corruption крашей).
 
 ## Планы
+- **Релиз: собрать EN и RU образы**. Язык = Kconfig `CONFIG_WILLOW_UI_LANG` (EN|RU,
+  main/Kconfig.projbuild:19 → main/CMakeLists.txt:58 определяет WILLOW_UI_LANG_RU/EN).
+  Механика: (1) закоммитить+тег (версия в образе = git describe, «-dirty» уберётся);
+  (2) СБРОСИТЬ CONFIG_WIFI_SSID/CONFIG_WIFI_PASSWORD в заглушки — иначе креды
+  запекутся в публичный образ (на устройстве WiFi задаётся при первом запуске);
+  (3) build RU (текущий sdkconfig) → сохранить build/willow-dist.bin как
+  willow-<ver>-JC3636W518EN-ru.bin; (4) CONFIG_WILLOW_UI_LANG="EN" → build →
+  сохранить -en.bin; (5) вернуть реальные WiFi-креды в локальный sdkconfig.
+  dist.bin (0x0, 16MB) содержит всё: bootloader, таблицу, ota_data, app,
+  srmodels (wakenet/multinet), user.bin (SPIFFS с willow.json).
 - **esp_audio upgrade**: сейчас v1.8.0 (esp-adf-libs @ f1b8cdb, 2024-08). Upstream:
   v1.8.1 (поле resample_ch в esp_audio_cfg_t), v1.8.2 (b85e8b95, 2026-01 — последний
   классический; в 2026-04 классический esp_audio выпилен из esp-adf-libs совсем,
