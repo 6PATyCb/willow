@@ -221,7 +221,7 @@ void ui_info_init(void)
     lv_label_set_long_mode(lbl_info, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(lbl_info, 340);
     lv_obj_set_style_text_align(lbl_info, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(lbl_info, LV_ALIGN_TOP_MID, 0, 90);
+    lv_obj_align(lbl_info, LV_ALIGN_TOP_MID, 0, 80);
     if (font_willow != NULL) {
         static lv_style_t lv_st_info;
         lv_style_init(&lv_st_info);
