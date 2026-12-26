@@ -14,6 +14,7 @@
 #include "input.h"
 #include "log.h"
 #include "network.h"
+#include "player.h"
 #include "shared.h"
 #include "slvgl.h"
 #include "system.h"
@@ -81,6 +82,9 @@ void app_main(void)
     init_display();
     init_lvgl_display();
     init_ui();
+    // player only needs the sdcard (init_system) and the UI (init_ui) - do not
+    // tie it to audio/WAS/config initialization
+    player_init();
 
     ESP_ERROR_CHECK(esp_netif_init());
 
@@ -153,8 +157,7 @@ void app_main(void)
     }
 
     if (!config_valid) {
-        // wait "indefinitely"
-        vTaskDelay(portMAX_DELAY);
+        ESP_LOGW(TAG, "config not valid, continuing with default values");
     }
 
 // we jump over WAS initialization was without Wi-Fi this will never work

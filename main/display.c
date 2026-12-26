@@ -14,6 +14,7 @@ static const char *TAG = "WILLOW/DISPLAY";
 static int bl_duty_max;
 static int bl_duty_off;
 static int bl_duty_on;
+static bool lcd_backlight_on = true; // backlight starts enabled at init
 enum willow_hw_t hw_type;
 
 esp_err_t init_display(void)
@@ -107,12 +108,18 @@ void display_set_backlight(const bool on, const bool max)
   //  ESP_LOGW(TAG, "begin display_set_backlight!!!");
     int duty;
 
+    lcd_backlight_on = on;
     if (on) {
         duty = max ? bl_duty_max : bl_duty_on;
     } else {
         duty = bl_duty_off;
     }
     ledc_set_duty_and_update(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, duty, 0);
+}
+
+bool display_is_backlight_on(void)
+{
+    return lcd_backlight_on;
 }
 
 void display_backlight_strobe_task(void *data)

@@ -38,5 +38,7 @@ void init_logging(void)
     esp_log_level_set("WILLOW/CMD_WILLOW", WILLOW_LOG_LEVEL);
     esp_log_level_set("WILLOW/CMD_PLAYER", WILLOW_LOG_LEVEL);
     esp_log_level_set("WILLOW/PLAYER", WILLOW_LOG_LEVEL);
-    
+    // show sdcard mount success/failure at boot (tag used by esp-adf audio_board)
+    esp_log_level_set("AUDIO_BOARD", ESP_LOG_INFO);
+
 }

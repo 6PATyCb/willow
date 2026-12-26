@@ -5,6 +5,8 @@
 #include "config.h"
 #include "shared.h"
 #include "slvgl.h"
+#include "ui_info.h"
+#include "ui_player.h"
 #include <time.h>
 
 static const char *TAG = "WILLOW/UI";
@@ -97,12 +99,11 @@ void init_ui(void)
             lv_obj_set_style_text_color(btn_player, lv_color_hex(0xffffff), LV_PART_MAIN);
 
             // Willow font
-            lv_font_t *lv_font_willow;
             //lv_font_willow = lv_font_load("A/spiffs/user/font/tonnelier.bin");
-            lv_font_willow = lv_font_load("A/spiffs/user/font/my_montserrrat16.bin");
+            font_willow = lv_font_load("A/spiffs/user/font/my_montserrrat16.bin");
 
             // Attach font to style
-            lv_style_set_text_font(&lv_st_willow, lv_font_willow);
+            lv_style_set_text_font(&lv_st_willow, font_willow);
 
             // Set Willow style on objects
             lv_obj_add_style(lbl_clk, &lv_st_willow, 0);
@@ -161,6 +162,8 @@ void init_ui(void)
             lvgl_port_unlock();
         }
         xTaskCreate(&time_refresh_task, "time_refresh_task", 2048, NULL, 5, NULL);
+        ui_player_init();
+        ui_info_init();
         free(speech_rec_mode);
     }
 }

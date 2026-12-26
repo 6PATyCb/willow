@@ -1,0 +1,20 @@
+{
+    "audio_response_type": "None",
+    "command_endpoint": "Home Assistant",
+    "display_timeout": 10,
+    "hass_host": "192.168.144.112",
+    "hass_port": 8123,
+    "hass_tls": false,
+    "hass_token": "",
+    "lvgl_lock_timeout": 500,
+    "mic_gain": 14,
+    "multiwake": false,
+    "record_buffer": 12,
+    "speaker_volume": 100,
+    "speech_rec_mode": "WIS",
+    "timezone": "",
+    "wake_confirmation": false,
+    "wake_mode": "2CH_90",
+    "wake_word": "alexa",
+    "was_mode": false
+}

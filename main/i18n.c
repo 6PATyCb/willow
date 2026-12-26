@@ -62,6 +62,14 @@ char *localize_text(char *text)
         return "Обновление завершено";
     } else if (strcmp(text, "Connectivity Updated") == 0) {
         return "Соединение обновлено";
+    } else if (strcmp(text, "SD: mounted") == 0) {
+        return "SD: подключена";
+    } else if (strcmp(text, "SD: not mounted") == 0) {
+        return "SD: не подключена";
+    } else if (strcmp(text, "free") == 0) {
+        return "свободно";
+    } else if (strcmp(text, "size unknown") == 0) {
+        return "объём неизвестен";
     }
 
 #else

@@ -23,6 +23,8 @@ set(COMPONENT_SRCS
     "cmd/cmd_willow.c"
     "cmd/cmd_player.c"
     "player.c"
+    "ui_player.c"
+    "ui_info.c"
 )
 set(COMPONENT_ADD_INCLUDEDIRS .)
 set(COMPONENT_PRIV_REQUIRES

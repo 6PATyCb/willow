@@ -347,7 +347,7 @@ static esp_err_t cb_ar_event(audio_rec_evt_t *are, void *data)
 #if defined(WILLOW_SUPPORT_MULTINET)
     int command_id = 0;
 #endif
-    if (is_player_active() && !recording) {
+    if (player_is_playing() && !recording) {
             ESP_LOGW(TAG, "cb_ar_event paused!!!");
             return ESP_OK;
     }
@@ -1129,7 +1129,6 @@ esp_err_t init_audio(void)
             lvgl_port_unlock();
         }
     }
-    player_init();
     return ret;
 }
 
