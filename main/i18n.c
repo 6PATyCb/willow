@@ -72,6 +72,16 @@ char *localize_text(char *text)
         return "объём неизвестен";
     } else if (strcmp(text, "Alexa unavailable (music playing)") == 0) {
         return "Алекса недоступна - играет музыка";
+    } else if (strcmp(text, "Restart") == 0) {
+        return "Перезапуск";
+    } else if (strcmp(text, "Rebooting...") == 0) {
+        return "Перезагрузка...";
+    } else if (strcmp(text, "Backlight: auto") == 0) {
+        return "Подсветка: авто";
+    } else if (strcmp(text, "Backlight: always on") == 0) {
+        return "Подсветка: всегда";
+    } else if (strcmp(text, "Say 'Alexa' to start!") == 0) {
+        return "Скажи 'Алекса' для старта!";
     }
 
 #else

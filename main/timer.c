@@ -15,6 +15,10 @@ esp_timer_handle_t hdl_display_timer = NULL, hdl_sess_timer = NULL;
 static void cb_display_timer(void *data)
 {
    // ESP_LOGW(TAG, "begin cb_display_timer!!!");
+    if (display_is_backlight_locked()) {
+        ESP_LOGI(TAG, "Wake LCD timeout, backlight lock active, keeping LCD on");
+        return;
+    }
     ESP_LOGI(TAG, "Wake LCD timeout, turning off LCD");
     display_set_backlight(false, false);
 }

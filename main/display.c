@@ -122,6 +122,23 @@ bool display_is_backlight_on(void)
     return lcd_backlight_on;
 }
 
+// when locked, the display timeout never turns the backlight off, useful to
+// keep an eye on the player; toggled from the player and info screens
+static volatile bool backlight_lock = false;
+
+void display_set_backlight_lock(const bool lock)
+{
+    backlight_lock = lock;
+    if (lock) {
+        display_set_backlight(true, false);
+    }
+}
+
+bool display_is_backlight_locked(void)
+{
+    return backlight_lock;
+}
+
 void display_backlight_strobe_task(void *data)
 {
   //  ESP_LOGW(TAG, "begin display_backlight_strobe_task!!!");

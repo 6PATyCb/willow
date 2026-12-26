@@ -65,6 +65,9 @@ void init_ui(void)
             lv_label_set_recolor(lbl_ln4, true);
             lv_label_set_recolor(lbl_ln5, true);
             lv_obj_add_event_cb(scr_act, cb_scr, LV_EVENT_ALL, NULL);
+            // fixed round UI, no scrolling: prevents the scrollbar from
+            // appearing when children sit low on the screen
+            lv_obj_clear_flag(scr_act, LV_OBJ_FLAG_SCROLLABLE);
 
 #ifdef CONFIG_LV_USE_FS_POSIX
             // Willow style
@@ -133,7 +136,7 @@ void init_ui(void)
             lv_obj_add_flag(lbl_ln5, LV_OBJ_FLAG_HIDDEN);       
             lv_obj_align(lbl_clk, LV_ALIGN_TOP_MID, global_offset_x + 30, global_offset_y - 35);
             lv_obj_align(btn_player, LV_ALIGN_TOP_MID, global_offset_x - 30, global_offset_y - 50);
-            lv_obj_align(btn_cancel, LV_ALIGN_BOTTOM_MID, 0, buttom_offset_y -10);
+            lv_obj_align(btn_cancel, LV_ALIGN_BOTTOM_MID, 0, buttom_offset_y - 30);
             lv_obj_align(lbl_btn_cancel, LV_ALIGN_CENTER, 0, 0);
             lv_obj_align(lbl_hdr, LV_ALIGN_TOP_MID, global_offset_x + 0, global_offset_y + 5);
             lv_obj_align(lbl_ln1, LV_ALIGN_TOP_LEFT, left_offset_x + global_offset_x + 10, global_offset_y + 40);

@@ -1105,11 +1105,7 @@ esp_err_t init_audio(void)
 #endif
     } else if (strcmp(wake_word, "alexa") == 0) {
 #if defined(CONFIG_SR_WN_WN9_ALEXA) || defined(CONFIG_SR_WN_WN9_ALEXA_MULTI)
-    #if defined(WILLOW_UI_LANG_RU)
-        strncpy(wake_help, "Скажи 'Алекса' для старта!", STR_WAKE_LEN);
-    #else
-        strncpy(wake_help, "Say 'Alexa' to start!", STR_WAKE_LEN);
-#endif
+        snprintf(wake_help, sizeof(wake_help), "%s", localize_text("Say 'Alexa' to start!"));
 #endif
     } else if (strcmp(wake_word, "hilexin") == 0) {
 #if defined(CONFIG_SR_WN_WN9_HILEXIN) || defined(CONFIG_SR_WN_WN9_HILEXIN_MULTI)

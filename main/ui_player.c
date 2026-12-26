@@ -59,6 +59,8 @@ static lv_obj_t *lbl_vol = NULL;
 static lv_obj_t *lbl_track = NULL;
 static lv_obj_t *lbl_count = NULL;
 static lv_obj_t *lbl_time = NULL;
+static lv_obj_t *btn_lock = NULL;
+static lv_obj_t *lbl_lock = NULL;
 static lv_obj_t *bar_progress = NULL;
 static lv_timer_t *hdl_timer_player = NULL;
 
@@ -132,6 +134,31 @@ static void cb_btn_next(lv_event_t *ev)
     }
     ESP_LOGD(TAG, "btn_next pressed");
     player_next();
+}
+
+// refresh the backlight lock button visuals (player screen icon + highlight)
+static void update_backlight_lock_ui(void)
+{
+    const bool lock = display_is_backlight_locked();
+    if (lbl_lock != NULL) {
+        lv_label_set_text(lbl_lock, lock ? LV_SYMBOL_EYE_OPEN : LV_SYMBOL_EYE_CLOSE);
+    }
+    if (btn_lock != NULL) {
+        lv_obj_set_style_bg_opa(btn_lock, lock ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(btn_lock, lv_color_hex(COLOR_WILLOW_ACCENT), LV_PART_MAIN);
+        lv_obj_set_style_text_color(btn_lock, lv_color_hex(lock ? 0x000000 : 0xffffff), LV_PART_MAIN);
+    }
+}
+
+static void cb_btn_lock(lv_event_t *ev)
+{
+    if (press_wakes_screen()) {
+        return;
+    }
+    const bool lock = !display_is_backlight_locked();
+    display_set_backlight_lock(lock);
+    update_backlight_lock_ui();
+    ESP_LOGI(TAG, "backlight lock %s", lock ? "enabled" : "disabled");
 }
 
 static void cb_btn_voldown(lv_event_t *ev)
@@ -370,6 +397,20 @@ void ui_player_init(void)
     lbl_count = lv_label_create(scr_player);
     lv_label_set_text(lbl_count, "0/0");
     lv_obj_align(lbl_count, LV_ALIGN_TOP_MID, 0, OFFSET_COUNT_Y);
+
+    // backlight lock (right of the counter): when on, the display timeout
+    // never turns the backlight off, handy to keep an eye on the player
+    btn_lock = lv_btn_create(scr_player);
+    lv_obj_set_size(btn_lock, 40, 40);
+    lv_obj_align(btn_lock, LV_ALIGN_TOP_MID, -OFFSET_BACK_X, OFFSET_BACK_Y);
+    lv_obj_set_style_bg_opa(btn_lock, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(btn_lock, 0, LV_PART_MAIN);
+    lbl_lock = lv_label_create(btn_lock);
+    lv_label_set_text(lbl_lock, LV_SYMBOL_EYE_CLOSE);
+    lv_obj_center(lbl_lock);
+    lv_obj_add_event_cb(btn_lock, cb_btn_lock, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(btn_lock, cb_widget_released, LV_EVENT_RELEASED, NULL);
+    update_backlight_lock_ui();
 
     // track title
     lbl_track = lv_label_create(scr_player);
