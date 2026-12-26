@@ -1,6 +1,8 @@
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "esp_timer.h"
+#include "audio.h"
+#include "i18n.h"
 #include "player.h"
 #include "slvgl.h"
 #include "display.h"
@@ -270,10 +272,20 @@ void ui_player_set_state(const ui_player_state_t state)
             // paused or stopped: next press starts playback
             lv_label_set_text(lbl_playpause, LV_SYMBOL_PLAY);
         }
-        if (state == UI_PLAYER_STOPPED) {
-            lv_bar_set_value(bar_progress, 0, LV_ANIM_OFF);
-            lv_label_set_text(lbl_time, "0:00 / 0:00");
+        // main screen hint: the wake word is suppressed while music is
+        // playing, so show that Alexa won't respond; restore the wake hint
+        // once playback stops or is paused (wake word works again)
+        if (lbl_ln3 != NULL) {
+            if (state == UI_PLAYER_PLAYING) {
+                lv_label_set_text(lbl_ln3, localize_text("Alexa unavailable (music playing)"));
+                lv_obj_clear_flag(lbl_ln3, LV_OBJ_FLAG_HIDDEN);
+            } else if (wake_hint[0] != '\0') {
+                lv_label_set_text(lbl_ln3, wake_hint);
+            }
         }
+        // stopped keeps the track title, counter, time and bar frozen at
+        // their last values, like a normal player; a new play resets them
+        // via ui_player_set_track_url
         lvgl_port_unlock();
     }
 }

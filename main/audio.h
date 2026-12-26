@@ -20,6 +20,7 @@ extern volatile bool recording;
 extern esp_audio_handle_t hdl_ea;
 extern QueueHandle_t q_rec;
 extern struct willow_audio_response war;
+extern char wake_hint[];
 
 void deinit_audio(void);
 esp_err_t init_audio(void);

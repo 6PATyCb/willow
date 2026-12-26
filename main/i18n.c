@@ -70,6 +70,8 @@ char *localize_text(char *text)
         return "свободно";
     } else if (strcmp(text, "size unknown") == 0) {
         return "объём неизвестен";
+    } else if (strcmp(text, "Alexa unavailable (music playing)") == 0) {
+        return "Алекса недоступна - играет музыка";
     }
 
 #else

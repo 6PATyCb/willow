@@ -25,15 +25,17 @@
 #include <stdio.h>
 #include <string.h>
 
-static const char *TAG = "WILLOW/PLAYER";
-
 #define VOLUME_STEP (5)
 
-// async playback notes (precompiled esp_audio v1.8.0):
-// - esp_audio_play() takes ownership of the uri string, the pos argument is
-//   ignored by this pipeline - seek after the pipeline reaches RUNNING
-// - esp_audio_resume() is broken, "pause" = stop + remember position,
-//   "resume" = play from 0 + seek to the remembered position
+static const char *TAG = "WILLOW/PLAYER";
+
+// precompiled esp_audio v1.8.0 notes:
+// - esp_audio_pause() works (sound stops, position kept internally)
+// - esp_audio_resume() is native but fails intermittently in this lib build:
+//   retried, with a restart-from-zero fallback so sound always returns
+// - esp_audio_seek(handle, seconds) is used for the progress bar seek
+// - esp_audio_play(pos > 0) is broken (URI parse error): always play(0)
+// - esp_audio_play() takes ownership of the uri string it is given
 
 struct play_data {
     char *audio_url;
@@ -42,10 +44,9 @@ struct play_data {
     volatile bool cancel;
     volatile bool paused;       // desired pause state, set from other tasks
     bool paused_applied;        // pause state last applied, play_task only
+    int resume_fails;           // consecutive esp_audio_resume failures, play_task only
     volatile int skip;          // +1 next track, -1 previous track
     volatile int volume_req;    // >= 0: apply this volume, play_task only
-    volatile int seek_req_ms;   // >= 0: seek to this position, play_task only
-    int resume_pos;             // ms to seek to after play starts, play_task only
     int volume;
 };
 
@@ -59,6 +60,7 @@ static volatile int s_time_ms = 0;
 static volatile int s_dur_ms = 0;
 static volatile int s_url_id = -1;
 static volatile int s_url_num = 0;
+static volatile int s_seek_req_ms = -1; // >= 0: seek request from the UI, consumed by play_task
 static volatile bool s_playing = false;
 static int s_volume = 60;
 
@@ -94,9 +96,9 @@ static void pd_audio_url_copy(const char *url)
     ui_player_set_track_url(pd_last_url);
 }
 
-// start playback from the beginning; PA must be handled by the caller
-// (esp_audio takes ownership of the uri string it is given)
-static esp_err_t play_uri_base(const char *url)
+// start playback from the beginning (esp_audio takes ownership of the uri
+// string it is given)
+static esp_err_t play_uri(const char *url)
 {
     char *uri = strndup(url, strlen(url));
     if (uri == NULL) {
@@ -106,38 +108,6 @@ static esp_err_t play_uri_base(const char *url)
     esp_err_t ret = esp_audio_play(hdl_ea, AUDIO_CODEC_TYPE_DECODER, uri, 0);
     s_playing = (ret == ESP_OK);
     return ret;
-}
-
-// start playback and, if pos > 0, seek to it once the pipeline is RUNNING;
-// the PA is enabled only after the seek lands, so the head of the track is
-// not audible while the pipeline catches up
-static esp_err_t play_uri(const char *url, int pos)
-{
-    const bool seek_needed = pos > 0;
-    if (!seek_needed) {
-        gpio_set_level(get_pa_enable_gpio(), 1);
-    }
-    esp_err_t ret = play_uri_base(url);
-    if (ret != ESP_OK) {
-        return ret;
-    }
-    if (seek_needed) {
-        int wait = 0;
-        while (wait < 3000) {
-            vTaskDelay(100 / portTICK_PERIOD_MS);
-            esp_audio_state_t st = { 0 };
-            if (esp_audio_state_get(hdl_ea, &st) == ESP_OK && st.status == AUDIO_STATUS_RUNNING) {
-                break;
-            }
-            wait += 100;
-        }
-        if (esp_audio_seek(hdl_ea, pos) != ESP_OK) {
-            esp_audio_seek(hdl_ea, pos / 1000); // unit fallback: seconds
-        }
-        s_time_ms = pos;
-        gpio_set_level(get_pa_enable_gpio(), 1);
-    }
-    return ESP_OK;
 }
 
 static void play_task(void *data)
@@ -150,21 +120,24 @@ static void play_task(void *data)
         goto out;
     }
 
-    pd->paused_applied = false;
-
     volume_set(pd->volume);
     refresh_playlist_info();
 
     while (!pd->cancel) {
         s_time_ms = 0;
         s_dur_ms = 0;
+        // each track starts unpaused; stale state from a previous track or a
+        // skip while paused must not trigger the resume path on a new track
+        pd->paused_applied = false;
+        pd->resume_fails = 0;
+        s_seek_req_ms = -1;
         ui_player_set_track_url(pd->audio_url);
 
         reset_timer(hdl_display_timer, config_get_int("display_timeout", DEFAULT_DISPLAY_TIMEOUT), true);
         display_set_backlight(pd->backlight, pd->backlight_max);
 
-        ret = play_uri(pd->audio_url, pd->resume_pos);
-        pd->resume_pos = 0;
+        gpio_set_level(get_pa_enable_gpio(), 1);
+        ret = play_uri(pd->audio_url);
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "Fail to esp_audio_play: %s", esp_err_to_name(ret));
             vTaskDelay(500 / portTICK_PERIOD_MS);
@@ -185,14 +158,11 @@ static void play_task(void *data)
             vTaskDelay(200 / portTICK_PERIOD_MS);
 
             if (pd->cancel) {
-                if (!pd->paused_applied) {
-                    esp_audio_stop(hdl_ea, TERMINATION_TYPE_NOW);
-                }
+                esp_audio_stop(hdl_ea, TERMINATION_TYPE_NOW);
                 break;
             }
 
             if (pd->skip != 0) {
-                pd->resume_pos = 0;
                 esp_audio_stop(hdl_ea, TERMINATION_TYPE_NOW);
                 track_done = true;
                 break;
@@ -208,50 +178,98 @@ static void play_task(void *data)
                 }
             }
 
-            if (pd->seek_req_ms >= 0) {
-                int pos = pd->seek_req_ms;
-                pd->seek_req_ms = -1;
-                if (pd->paused_applied) {
-                    // pipeline is stopped while paused: just move the resume point
-                    pd->resume_pos = pos;
-                    s_time_ms = pos;
-                } else {
-                    ret = esp_audio_seek(hdl_ea, pos);
-                    if (ret != ESP_OK) {
-                        ret = esp_audio_seek(hdl_ea, pos / 1000);
-                    }
-                    if (ret != ESP_OK) {
-                        ESP_LOGE(TAG, "Fail to esp_audio_seek: %s", esp_err_to_name(ret));
-                    } else {
-                        s_time_ms = pos;
-                    }
-                }
-            }
-
             if (pd->paused != pd->paused_applied) {
+                esp_audio_state_t st = { 0 };
+                bool have_state = (esp_audio_state_get(hdl_ea, &st) == ESP_OK);
+
                 if (pd->paused) {
-                    // "pause": remember the position and stop the pipeline
-                    int t = 0;
-                    esp_audio_time_get(hdl_ea, &t);
-                    pd->resume_pos = t;
-                    s_time_ms = t;
-                    esp_audio_stop(hdl_ea, TERMINATION_TYPE_NOW);
-                    pd->paused_applied = true;
-                    s_playing = false;
-                    ui_player_set_state(UI_PLAYER_PAUSED);
+                    // native pause: sound stops, position kept by esp_audio.
+                    // esp_audio_pause fails while the pipeline is still
+                    // starting, so wait for a settled state and retry.
+                    if (have_state && st.status == AUDIO_STATUS_RUNNING) {
+                        ret = esp_audio_pause(hdl_ea);
+                        if (ret == ESP_OK) {
+                            pd->paused_applied = true;
+                            s_playing = false;
+                            gpio_set_level(get_pa_enable_gpio(), 0);
+                            ui_player_set_state(UI_PLAYER_PAUSED);
+                        } else {
+                            ESP_LOGE(TAG, "Fail to esp_audio_pause: %s", esp_err_to_name(ret));
+                        }
+                    } else if (!have_state || st.status == AUDIO_STATUS_PAUSED) {
+                        // esp_audio is already paused inside, just record it
+                        pd->paused_applied = true;
+                        s_playing = false;
+                        gpio_set_level(get_pa_enable_gpio(), 0);
+                        ui_player_set_state(UI_PLAYER_PAUSED);
+                    }
+                    // other states: pipeline still transitioning, retry later
                 } else {
-                    // "resume": replay from the saved position
-                    ret = play_uri(pd->audio_url, pd->resume_pos);
-                    pd->resume_pos = 0;
-                    if (ret == ESP_OK) {
+                    if (!have_state || st.status == AUDIO_STATUS_PAUSED) {
+                        // native resume; intermittent in this esp_audio build:
+                        // retry, and if it keeps failing restart the track so
+                        // sound always comes back
+                        ret = esp_audio_resume(hdl_ea);
+                        if (ret == ESP_OK) {
+                            pd->paused_applied = false;
+                            pd->resume_fails = 0;
+                            s_playing = true;
+                            gpio_set_level(get_pa_enable_gpio(), 1);
+                            ui_player_set_state(UI_PLAYER_PLAYING);
+                        } else if (++pd->resume_fails >= 3) {
+                            ESP_LOGE(TAG, "esp_audio_resume keeps failing, restarting track");
+                            pd->resume_fails = 0;
+                            // a paused pipeline must be stopped before replay
+                            esp_audio_stop(hdl_ea, TERMINATION_TYPE_NOW);
+                            ret = play_uri(pd->audio_url);
+                            if (ret == ESP_OK) {
+                                pd->paused_applied = false;
+                                ui_player_set_state(UI_PLAYER_PLAYING);
+                            }
+                        } else {
+                            ESP_LOGE(TAG, "Fail to esp_audio_resume: %s", esp_err_to_name(ret));
+                        }
+                    } else if (st.status == AUDIO_STATUS_RUNNING) {
+                        // pause never actually muted the pipeline, resume is done
                         pd->paused_applied = false;
-                        esp_audio_vol_set(hdl_ea, pd->volume);
+                        pd->resume_fails = 0;
+                        s_playing = true;
+                        gpio_set_level(get_pa_enable_gpio(), 1);
                         ui_player_set_state(UI_PLAYER_PLAYING);
                     } else {
-                        ESP_LOGE(TAG, "Fail to resume playback: %s", esp_err_to_name(ret));
+                        // pipeline died while paused: restart the track
+                        ESP_LOGW(TAG, "pipeline stopped while paused, restarting track");
+                        ret = play_uri(pd->audio_url);
+                        if (ret == ESP_OK) {
+                            pd->paused_applied = false;
+                            ui_player_set_state(UI_PLAYER_PLAYING);
+                        }
                     }
                 }
                 continue;
+            }
+
+            // seek requests are set by the UI thread, applied here so they
+            // never race with the esp_audio calls of the poll loop
+            if (s_seek_req_ms >= 0) {
+                int pos_ms = s_seek_req_ms;
+                s_seek_req_ms = -1;
+                if (s_dur_ms > 0) {
+                    int dur_sec = s_dur_ms / 1000;
+                    int sec = pos_ms / 1000;
+                    if (sec > dur_sec - 1) {
+                        sec = dur_sec - 1;
+                    }
+                    if (sec < 0) {
+                        sec = 0;
+                    }
+                    ret = esp_audio_seek(hdl_ea, sec);
+                    if (ret == ESP_OK) {
+                        s_time_ms = sec * 1000;
+                    } else {
+                        ESP_LOGE(TAG, "Fail to esp_audio_seek(%d s): %s", sec, esp_err_to_name(ret));
+                    }
+                }
             }
 
             esp_audio_state_t st = { 0 };
@@ -273,10 +291,10 @@ static void play_task(void *data)
                 ESP_LOGE(TAG, "esp_audio reported an error, skipping track");
                 track_done = true;
             } else if (pd->paused_applied) {
-                // STOPPED by our pause: hold here until resumed, do not advance
+                // held in the paused state, do not advance
                 not_running = 0;
             } else {
-                // STOPPED right after play or UNKNOWN/slow decoder start:
+                // FINISHED/STOPPED after play or UNKNOWN/slow decoder start:
                 // allow a few seconds of grace before declaring the track dead
                 if (++not_running > 25) {
                     ESP_LOGE(TAG, "esp_audio never started playing, skipping track");
@@ -430,9 +448,8 @@ void player_play(void)
     pd->backlight = true;
     pd->backlight_max = true;
     pd->volume = s_volume;
+    // 0 is a valid volume, -1 means "no pending request" (calloc gives 0)
     pd->volume_req = -1;
-    pd->seek_req_ms = -1;
-    pd->resume_pos = 0;
 
     // publish before creating the task, otherwise a second play request that
     // arrives before play_task runs would start a second play_task
@@ -456,6 +473,7 @@ void player_next(void)
 
     pd->skip = 1;
     pd->paused = false;
+    // the poll loop stops the pipeline itself and advances to the next track
     ui_player_set_state(UI_PLAYER_PLAYING);
 }
 
@@ -482,6 +500,7 @@ void player_prev(void)
 
     pd->skip = -1;
     pd->paused = false;
+    // the poll loop stops the pipeline itself and advances to the previous track
     ui_player_set_state(UI_PLAYER_PLAYING);
 }
 
@@ -502,11 +521,11 @@ void player_stop(void)
 {
     volatile struct play_data *pd = p_play_active;
     if (pd != NULL) {
+        // flag only: esp_audio must be touched from play_task alone, calling
+        // esp_audio_stop here races with the poll loop and corrupts the
+        // pipeline (the next play then dies after a second)
         pd->cancel = true;
         pd->paused = false;
-        if (!pd->paused_applied) {
-            esp_audio_stop(hdl_ea, TERMINATION_TYPE_NOW);
-        }
     }
 }
 
@@ -519,6 +538,10 @@ static void volume_change(int delta)
         s_volume = 100;
     }
 
+    // codec volume is safe from any task and applies immediately; the
+    // esp_audio part of the volume goes through volume_req so it is applied
+    // by play_task (no esp_audio calls from the UI thread)
+    volume_set(s_volume);
     volatile struct play_data *pd = p_play_active;
     if (pd != NULL) {
         pd->volume_req = s_volume;
@@ -543,9 +566,10 @@ int player_get_volume(void)
 
 void player_set_position_ms(int pos_ms)
 {
-    volatile struct play_data *pd = p_play_active;
-    if (pd != NULL && pos_ms >= 0) {
-        pd->seek_req_ms = pos_ms;
+    // esp_audio calls must not race with the poll loop, the request is
+    // consumed by play_task via esp_audio_seek (no-op while not playing)
+    if (p_play_active != NULL) {
+        s_seek_req_ms = pos_ms;
     }
 }
 
@@ -560,7 +584,7 @@ bool player_is_paused(void)
     return pd != NULL && pd->paused;
 }
 
-// true only while the audio pipeline is actually playing (not paused/stopped)
+// true while the pipeline is actually running (not paused/stopped)
 bool player_is_playing(void)
 {
     return is_player_active() && s_playing && !player_is_paused();

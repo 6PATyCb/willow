@@ -41,6 +41,9 @@
 #include "endpoint/openhab.h"
 #include "endpoint/rest.h"
 
+#include <stdio.h>
+#include <string.h>
+
 #if !defined(CONFIG_TASK_WDT_PANIC)
 #define CONFIG_TASK_WDT_PANIC 10
 #endif
@@ -66,7 +69,11 @@
 #define HTTP_STREAM_TIMEOUT_MS_POST_REQUEST 10 * 1000
 
 #define MULTINET_TWDT   30
-#define STR_WAKE_LEN    49
+#define STR_WAKE_LEN    64
+
+// copy of the main screen wake hint, restored by the UI after playback
+// (see ui_player_set_state)
+char wake_hint[STR_WAKE_LEN];
 #define WIS_URL_TTS_ARG "?format=WAV&speaker=CLB&text="
 
 typedef enum willow_http_stream {
@@ -1114,6 +1121,9 @@ esp_err_t init_audio(void)
         ESP_LOGE(TAG, "selected wake word (%s) not supported", wake_word);
         strncpy(wake_help, "Ready!", STR_WAKE_LEN);
     }
+    // keep a copy for the UI: while music plays lbl_ln3 shows that the wake
+    // word is unavailable, the hint is restored from wake_hint afterwards
+    snprintf(wake_hint, sizeof(wake_hint), "%s", wake_help);
   //before audio_recorder_create!!!  ESP_LOGW(TAG, "before free wake_word!!!");
     free(wake_word);
 
